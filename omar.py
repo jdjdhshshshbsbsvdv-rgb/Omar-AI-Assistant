@@ -221,13 +221,15 @@ async def run():
         images = []
 
         if wants_image:
-            # Image requests bypass the chat session — generate_content with
-            # BASIC_FLASH is the reliable path for Nano Banana.
+            # Image requests bypass the chat session. BASIC_PRO (gemini-3-pro)
+            # is the reliable path for Nano Banana; raise the watchdog timeout
+            # because image streams take much longer than text.
             try:
                 with console.status("[dim]drawing…[/dim]", spinner="dots"):
                     resp = await client.generate_content(
                         "Generate an image of: " + cleaned,
-                        model=Model.BASIC_FLASH,
+                        model=Model.BASIC_PRO,
+                        timeout=300,
                     )
                 images = getattr(resp, "images", None) or []
                 text = (resp.text or "").strip()
