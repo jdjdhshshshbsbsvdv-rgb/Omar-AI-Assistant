@@ -228,7 +228,7 @@ async def run():
                 with console.status("[dim]drawing…[/dim]", spinner="dots"):
                     resp = await client.generate_content(
                         "Generate an image of: " + cleaned,
-                        model=Model.BASIC_PRO,
+                        model=Model.UNSPECIFIED,
                         timeout=300,
                     )
                 images = getattr(resp, "images", None) or []
