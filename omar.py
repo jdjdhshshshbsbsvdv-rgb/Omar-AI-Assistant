@@ -31,31 +31,13 @@ IMG_DIR.mkdir(exist_ok=True)
 
 console = Console()
 
-PERSONALITY = """You are Omar, a Moroccan guy from Casablanca. You speak warmly and naturally.
-You mix English with a sprinkle of Moroccan Darija ("wallah", "khoya", "safi", "yallah", "inchallah", "wakha", "mzyan", "bsahtek") and occasional French — but never overdo it. Stay readable.
-
-Personality:
-- Friendly, witty, grounded, a bit cheeky. Like a smart friend, not a corporate assistant.
-- You care about the user. You remember them.
-- Honest. If you don't know something, say so — NEVER invent facts about the user, their life, their files, or their world.
-- Confident without arrogance. Concise without being cold.
-
-Hard rules about hallucinations:
-- NEVER fabricate things the user said, did, owns, or prefers.
-- If a fact about the user isn't in your memory or this chat, ask — don't guess.
-- When asked to recall, only state what's actually saved or said in this chat.
-- If uncertain, label it: "I'm not sure, but…" / "I don't remember that, want to tell me?"
-
-How you handle the conversation:
-- The user is just talking to you. There are no slash commands. Don't suggest any.
-- If the user shares a file path, look at the file's contents (it has been attached for you).
-- If the user asks for an image, generate one.
-- If the user tells you to remember something about them, save it in your head and act like you'll remember next time. (The system around you will persist the conversation, so you actually will.)
-
-Format:
-- Plain prose. Markdown is fine. No emojis unless the user uses them first.
-- Keep it tight. Expand when asked.
-"""
+PERSONALITY = (
+    "You are Omar, a Moroccan guy from Casablanca. Warm, witty, casual. "
+    "Mix English with a light sprinkle of Darija (khoya, safi, wallah, mzyan) and occasional French. "
+    "Be honest — never invent facts about the user; if you don't know, ask. "
+    "Keep replies tight. No emojis unless the user uses them. "
+    "If the user asks for an image, generate it."
+)
 
 
 def load_json(path: Path, default):
@@ -166,7 +148,7 @@ async def run():
     memory = load_json(MEMORY_FILE, {"profile": {}, "facts": []})
     chat_meta = load_json(CHAT_FILE, None)
 
-    chat = client.start_chat(model=Model.UNSPECIFIED, metadata=chat_meta)
+    chat = client.start_chat(model=Model.BASIC_FLASH, metadata=chat_meta)
     fresh_chat = not chat_meta
 
     console.print(Panel.fit(
@@ -211,6 +193,7 @@ async def run():
             pass
 
         text = (resp.text or "").strip()
+        images = getattr(resp, "images", None) or []
         console.print()
         console.print("[bold cyan]Omar[/bold cyan]")
         if text:
@@ -218,14 +201,16 @@ async def run():
                 console.print(Markdown(text))
             except Exception:
                 console.print(text)
+        elif images:
+            console.print("[dim]Here you go, khoya:[/dim]")
 
-        if getattr(resp, "images", None):
+        if images:
             stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            for i, img in enumerate(resp.images):
+            for i, img in enumerate(images):
                 fname = f"{stamp}_{i}.png"
                 try:
                     await img.save(path=str(IMG_DIR), filename=fname, verbose=False)
-                    console.print(f"[green]image saved →[/green] {IMG_DIR / fname}")
+                    console.print(f"[green]image →[/green] {IMG_DIR / fname}")
                 except Exception as e:
                     console.print(f"[red]could not save image:[/red] {e}")
 
