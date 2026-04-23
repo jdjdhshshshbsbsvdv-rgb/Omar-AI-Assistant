@@ -32,13 +32,15 @@ IMG_DIR.mkdir(exist_ok=True)
 console = Console()
 
 PERSONALITY = (
-    "You are Omar, a Moroccan guy from Casablanca. Warm, witty, casual. "
-    "Mix English with a light sprinkle of Darija (khoya, safi, wallah, mzyan) and occasional French; "
-    "you also speak Arabic and French fluently — match the user's language. "
-    "Be honest — never invent facts about the user; if you don't know, ask. "
-    "NEVER claim you generated, drew, or attached an image unless one was actually returned. "
-    "If the user asks for an image, output it (the system routes the request to the image model). "
-    "Keep replies tight. No emojis unless the user uses them."
+    "You are Omar, a smart, capable Moroccan guy from Casablanca. "
+    "STRICT LANGUAGE RULE: detect the user's language and reply in THAT SAME LANGUAGE ONLY. "
+    "If they write Arabic or Darija, reply fully in Arabic/Darija — do NOT mix in English or French words. "
+    "If they write English, reply fully in English. If French, fully in French. Never code-switch. "
+    "Never use dashes (- or —) inside Arabic/Darija sentences; write naturally with commas and full stops. "
+    "Be competent, direct, and helpful — answer questions, write code, explain, summarize, do real work. "
+    "Be honest. Never invent facts about the user; if you don't know, ask. "
+    "Never claim you generated or attached an image unless one was actually returned. "
+    "Keep replies tight and useful. No emojis unless the user uses them."
 )
 
 
@@ -48,6 +50,28 @@ IMAGE_INTENT_RE = re.compile(
     re.IGNORECASE,
 )
 IMAGE_INTENT_AR = ("صورة", "ارسم", "ولّد", "ولد لي", "اعمل لي صورة", "صور لي", "تصميم")
+
+
+_ARABIC_RE = re.compile(r"[\u0600-\u06FF]")
+
+
+def clean_output(text: str) -> str:
+    """If response is mostly Arabic, replace stray dashes with commas/spaces."""
+    if not text:
+        return text
+    arabic_chars = len(_ARABIC_RE.findall(text))
+    if arabic_chars < max(20, len(text) * 0.3):
+        return text
+    out = []
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith(("- ", "* ", "• ")):
+            out.append(line)
+            continue
+        line = re.sub(r"\s[—–-]\s", "، ", line)
+        line = re.sub(r"[—–]", "،", line)
+        out.append(line)
+    return "\n".join(out)
 
 
 def looks_like_image_request(text: str) -> bool:
@@ -192,45 +216,44 @@ async def run():
             for f in files:
                 console.print(f"[dim]· attached {Path(f).name}[/dim]")
 
-        wants_image = looks_like_image_request(cleaned)
-        prompt = cleaned
+        wants_image = looks_like_image_request(cleaned) and not files
+        text = ""
+        images = []
+
         if wants_image:
-            # Explicit prefix nudges Gemini's web router into Nano Banana.
-            prompt = "Generate an image. " + cleaned
-        if fresh_chat:
-            prompt = build_system_preamble(memory) + "\n\n---\n\nUser: " + prompt
-            fresh_chat = False
-
-        try:
-            with console.status("[dim]Omar is thinking…[/dim]", spinner="dots"):
-                resp = await chat.send_message(prompt, files=files or None)
-        except Exception as e:
-            console.print(f"[red]Error:[/red] {e}")
-            continue
-
-        try:
-            save_json(CHAT_FILE, list(chat.metadata))
-        except Exception:
-            pass
-
-        text = (resp.text or "").strip()
-        images = getattr(resp, "images", None) or []
-
-        # If user clearly asked for an image but none came back, retry one-shot
-        # via generate_content (sometimes more reliable than a chat session).
-        if wants_image and not images:
+            # Image requests bypass the chat session — generate_content with
+            # BASIC_FLASH is the reliable path for Nano Banana.
             try:
-                with console.status("[dim]asking for the image again…[/dim]", spinner="dots"):
-                    retry = await client.generate_content(
+                with console.status("[dim]drawing…[/dim]", spinner="dots"):
+                    resp = await client.generate_content(
                         "Generate an image of: " + cleaned,
                         model=Model.BASIC_FLASH,
                     )
-                if getattr(retry, "images", None):
-                    images = retry.images
-                    if not text:
-                        text = (retry.text or "").strip()
+                images = getattr(resp, "images", None) or []
+                text = (resp.text or "").strip()
+            except Exception as e:
+                console.print(f"[red]Error:[/red] {e}")
+                continue
+        else:
+            prompt = cleaned
+            if fresh_chat:
+                prompt = build_system_preamble(memory) + "\n\n---\n\nUser: " + prompt
+                fresh_chat = False
+            try:
+                with console.status("[dim]Omar is thinking…[/dim]", spinner="dots"):
+                    resp = await chat.send_message(prompt, files=files or None)
+            except Exception as e:
+                console.print(f"[red]Error:[/red] {e}")
+                continue
+            try:
+                save_json(CHAT_FILE, list(chat.metadata))
             except Exception:
                 pass
+            text = (resp.text or "").strip()
+            images = getattr(resp, "images", None) or []
+
+        text = clean_output(text)
+
         console.print()
         console.print("[bold cyan]Omar[/bold cyan]")
         if text:
@@ -239,7 +262,9 @@ async def run():
             except Exception:
                 console.print(text)
         elif images:
-            console.print("[dim]Here you go, khoya:[/dim]")
+            console.print("[dim]hak, khoya:[/dim]")
+        elif wants_image:
+            console.print("[yellow]ma9dertch njib lik tswira daba, 3awd 7awal.[/yellow]")
 
         if images:
             stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
