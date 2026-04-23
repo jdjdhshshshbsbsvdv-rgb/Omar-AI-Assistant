@@ -1,0 +1,11 @@
+[project]
+name = "repl-nix-workspace"
+version = "0.1.0"
+description = "Add your description here"
+requires-python = ">=3.11"
+dependencies = [
+    "browser-cookie3>=0.20.1",
+    "gemini-webapi>=2.0.0",
+    "prompt-toolkit>=3.0.52",
+    "rich>=15.0.0",
+]
