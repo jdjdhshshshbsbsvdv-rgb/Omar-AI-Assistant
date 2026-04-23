@@ -66,16 +66,49 @@ def save_json(path: Path, data):
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-def get_cookies() -> tuple[str, str]:
+def parse_cookie_string(s: str) -> dict:
+    out = {}
+    for part in s.replace("\n", ";").split(";"):
+        if "=" in part:
+            k, v = part.strip().split("=", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+def load_cookie_file() -> tuple[str | None, str | None]:
+    """Look for a cookie.txt next to omar.py (or in CWD) and parse it."""
+    candidates = [
+        Path(__file__).resolve().parent / "cookie.txt",
+        Path.cwd() / "cookie.txt",
+        CONFIG_DIR / "cookie.txt",
+    ]
+    for path in candidates:
+        if path.exists():
+            try:
+                cookies = parse_cookie_string(path.read_text(encoding="utf-8"))
+                psid = cookies.get("__Secure-1PSID") or cookies.get("Secure-1PSID")
+                psidts = cookies.get("__Secure-1PSIDTS") or cookies.get("Secure-1PSIDTS")
+                if psid:
+                    return psid, psidts
+            except Exception:
+                continue
+    return None, None
+
+
+def get_cookies() -> tuple[str, str | None]:
     psid = os.environ.get("SECURE_1PSID")
     psidts = os.environ.get("SECURE_1PSIDTS")
-    if psid and psidts:
+    if psid:
+        return psid, psidts
+
+    psid, psidts = load_cookie_file()
+    if psid:
         return psid, psidts
 
     cfg = load_json(CONFIG_FILE, {})
     psid = cfg.get("SECURE_1PSID")
     psidts = cfg.get("SECURE_1PSIDTS")
-    if psid and psidts:
+    if psid:
         return psid, psidts
 
     console.print(Panel.fit(
@@ -87,8 +120,9 @@ def get_cookies() -> tuple[str, str]:
         "They will be saved locally at ~/.omar/config.json",
         border_style="cyan",
     ))
+    console.print("[dim]Tip: paste the full cookie header into ./cookie.txt and Omar will read it automatically.[/dim]\n")
     psid = Prompt.ask("[bold]__Secure-1PSID[/bold]", password=True).strip()
-    psidts = Prompt.ask("[bold]__Secure-1PSIDTS[/bold]", password=True).strip()
+    psidts = Prompt.ask("[bold]__Secure-1PSIDTS[/bold] (leave empty to auto-refresh)", password=True, default="").strip() or None
     save_json(CONFIG_FILE, {"SECURE_1PSID": psid, "SECURE_1PSIDTS": psidts})
     console.print("[green]Saved.[/green]\n")
     return psid, psidts
